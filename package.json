@@ -1,21 +1,25 @@
 {
-  "name": "hermes-paperclip-adapter",
-  "version": "0.2.0",
-  "description": "Paperclip adapter for Hermes Agent — run Hermes as a managed employee in a Paperclip company",
+  "name": "rusty-paperclip-adapter",
+  "version": "2.0.0",
+  "description": "RUSTY™ — Rust Systems Intelligence. Autonomous Rust architect for Paperclip. Bitcoin/Lightning, Web3, enterprise backends. Quality floor: 8.5/10.",
   "type": "module",
   "license": "MIT",
-  "author": "Nous Research",
+  "author": "Executive USA",
   "repository": {
     "type": "git",
-    "url": "https://github.com/NousResearch/hermes-paperclip-adapter"
+    "url": "https://github.com/executiveusa/agent-rusty"
   },
   "keywords": [
     "paperclip",
-    "hermes",
-    "hermes-agent",
+    "rusty",
+    "rust",
+    "systems",
     "ai-agent",
     "adapter",
-    "orchestration"
+    "orchestration",
+    "bitcoin",
+    "lightning",
+    "web3"
   ],
   "exports": {
     ".": "./dist/index.js",

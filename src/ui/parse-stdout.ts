@@ -13,7 +13,7 @@
 
 import type { TranscriptEntry } from "@paperclipai/adapter-utils";
 
-import { TOOL_OUTPUT_PREFIX } from "../shared/constants.js";
+const TOOL_OUTPUT_PREFIX = "┊";
 
 // ── Kaomoji / noise stripping ──────────────────────────────────────────────
 
