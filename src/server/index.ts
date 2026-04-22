@@ -4,7 +4,8 @@
  * RUSTY™ — Rust Systems Intelligence
  */
 
-export { execute, testEnvironment } from "./execute.js";
+export { execute } from "./execute.js";
+export { testEnvironment } from "./test.js";
 export { detectModel } from "./detect-model.js";
 
 import type { AdapterSessionCodec } from "@paperclipai/adapter-utils";

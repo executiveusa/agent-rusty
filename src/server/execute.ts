@@ -41,6 +41,11 @@
  * ============================================================================
  */
 
+import type {
+  AdapterExecutionContext,
+  AdapterExecutionResult as PaperclipExecutionResult,
+} from "@paperclipai/adapter-utils";
+
 import { spawn, exec } from "child_process";
 import { promisify } from "util";
 import * as fs from "fs";
@@ -464,10 +469,10 @@ async function toolRunShell(command: string, workspaceDir: string): Promise<stri
 }
 
 // ============================================================================
-// MAIN EXECUTE FUNCTION
+// RUSTY™ INTERNAL EXECUTE
 // ============================================================================
 
-export async function execute(ctx: AdapterContext): Promise<AdapterExecutionResult> {
+async function rustyExecute(ctx: AdapterContext): Promise<AdapterExecutionResult> {
   const startTime = Date.now();
   const spanId = `rusty-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -577,39 +582,108 @@ ${output.slice(0, 500)}
 }
 
 // ============================================================================
-// TEST ENVIRONMENT
+// PAPERCLIP ADAPTER EXECUTE
+// Maps AdapterExecutionContext → rustyExecute → PaperclipExecutionResult
 // ============================================================================
 
-export async function testEnvironment(ctx: AdapterContext): Promise<{
-  passed: boolean;
-  checks: Array<{ name: string; passed: boolean; message: string }>;
-}> {
-  const checks = [];
+export async function execute(
+  ctx: AdapterExecutionContext,
+): Promise<PaperclipExecutionResult> {
+  const adapterConfig = (ctx.agent?.adapterConfig ?? {}) as Record<string, unknown>;
 
-  const hasGemini = !!process.env.GEMINI_API_KEY;
-  checks.push({
-    name: "GEMINI_API_KEY",
-    passed: hasGemini,
-    message: hasGemini ? "✅ Set" : "❌ Required for RUSTY™",
-  });
+  // Extract task info from Paperclip's context.config (set by the prompt template / heartbeat)
+  const taskId = String(ctx.config?.taskId || ctx.runId || "task");
+  const taskDescription = [
+    ctx.config?.taskTitle,
+    ctx.config?.taskBody,
+  ]
+    .filter(Boolean)
+    .join("\n\n")
+    .trim() || String(ctx.config?.prompt || "");
 
-  const hasEleven = !!process.env.ELEVENLABS_API_KEY;
-  checks.push({
-    name: "ELEVENLABS_API_KEY",
-    passed: hasEleven,
-    message: hasEleven ? "✅ Set" : "⚠️ Optional (voice disabled)",
-  });
+  if (!taskDescription) {
+    return {
+      exitCode: 1,
+      signal: null,
+      timedOut: false,
+      errorMessage: "No task description provided — set taskTitle/taskBody in the run config",
+    };
+  }
 
-  const hasFirecrawl = !!process.env.FIRECRAWL_API_KEY;
-  checks.push({
-    name: "FIRECRAWL_API_KEY",
-    passed: hasFirecrawl,
-    message: hasFirecrawl ? "✅ Set" : "⚠️ Optional (learning disabled)",
-  });
+  const workspaceDir = String(
+    ctx.config?.workspaceDir ?? adapterConfig.workspaceDir ?? process.cwd()
+  );
 
-  const passed = checks.filter(c => c.name === "GEMINI_API_KEY").every(c => c.passed);
+  const prevSessionId =
+    (ctx.runtime?.sessionParams as Record<string, unknown> | null)?.sessionId as string | undefined
+    ?? ctx.runtime?.sessionId
+    ?? undefined;
 
-  return { passed, checks };
+  const rustyCtx: AdapterContext = {
+    task: {
+      id: taskId,
+      description: taskDescription,
+      project: String(ctx.config?.project ?? ""),
+      domain: (ctx.config?.domain as AdapterContext["task"]["domain"]) ?? undefined,
+      priority: (ctx.config?.priority as AdapterContext["task"]["priority"]) ?? undefined,
+    },
+    sessionId: prevSessionId ?? undefined,
+    workspaceDir,
+    config: {
+      model: String(adapterConfig.model ?? "gemini-3-flash"),
+      liveModel: String(adapterConfig.liveModel ?? "gemini-3.1-flash-live"),
+      maxIterations: Number(adapterConfig.maxIterations ?? 10),
+      timeoutSec: Number(adapterConfig.timeoutSec ?? 300),
+      persistSession: adapterConfig.persistSession !== false,
+      enabledToolsets: (adapterConfig.enabledToolsets as string[]) ?? [],
+      skillPath: String(adapterConfig.skillPath ?? ""),
+      memoryPath: String(adapterConfig.memoryPath ?? "ops/rusty-memory"),
+      voiceEnabled: adapterConfig.voiceEnabled === true,
+      screenVisionEnabled: adapterConfig.screenVisionEnabled === true,
+      firecrawlEnabled: adapterConfig.firecrawlEnabled === true,
+      agentLightningEnabled: adapterConfig.agentLightningEnabled === true,
+      agentLightningEndpoint: adapterConfig.agentLightningEndpoint as string | undefined,
+    },
+  };
+
+  await ctx.onLog("stdout", `[RUSTY™] Starting task: ${taskId}\n`);
+
+  const rustyResult = await rustyExecute(rustyCtx);
+
+  await ctx.onLog(
+    "stdout",
+    `[RUSTY™] Task ${taskId} — ${rustyResult.success ? "✅ success" : "❌ failed"}\n`,
+  );
+
+  // Map RUSTY™ result → Paperclip result
+  const result: PaperclipExecutionResult = {
+    exitCode: rustyResult.success ? 0 : 1,
+    signal: null,
+    timedOut: false,
+    model: "gemini-3-flash",
+    summary: rustyResult.output?.slice(0, 2000) ?? null,
+    costUsd: rustyResult.cost ?? null,
+    resultJson: {
+      output: rustyResult.output ?? "",
+      session_id: rustyResult.sessionId ?? null,
+      success: rustyResult.success,
+      scorecard: rustyResult.scorecard ?? null,
+    },
+    ...(rustyResult.tokensUsed
+      ? { usage: { inputTokens: 0, outputTokens: rustyResult.tokensUsed } }
+      : {}),
+    ...(!rustyResult.success
+      ? { errorMessage: rustyResult.output?.slice(0, 300) ?? "RUSTY™ execution failed" }
+      : {}),
+  };
+
+  // Persist session across heartbeats
+  if (rustyResult.sessionId) {
+    result.sessionParams = { sessionId: rustyResult.sessionId };
+    result.sessionDisplayId = rustyResult.sessionId.slice(0, 16);
+  }
+
+  return result;
 }
 
 // ============================================================================
